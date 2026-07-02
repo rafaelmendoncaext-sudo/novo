@@ -24,6 +24,20 @@ responder = autorizacoes.responder
 
 app = Flask(__name__)
 
+import threading
+
+def _warmup_gemini():
+    """Chama o modelo na inicialização para aquecer a conexão com o Vertex AI."""
+    try:
+        from langchain_core.messages import HumanMessage as _HM
+        from common import model as _m
+        _m.invoke([_HM(content="ok")])
+        app.logger.info("Vertex AI warmup concluído.")
+    except Exception as _e:
+        app.logger.warning("Vertex AI warmup falhou: %s", _e)
+
+threading.Thread(target=_warmup_gemini, daemon=True).start()
+
 # Whisper carregado uma vez ao iniciar (evita overhead por request).
 # WHISPER_MODEL: "tiny" (39 MB, rápido) ou "base" (140 MB, mais preciso).
 # Use "tiny" no Render free tier (512 MB RAM); "base" localmente ou plano pago.
@@ -242,12 +256,6 @@ function add(conteudo, quem, etapa, tipo) {
   }
 
   wrap.appendChild(msg);
-  if (etapa) {
-    const m = document.createElement('div');
-    m.className = 'meta';
-    m.textContent = 'etapa: ' + etapa;
-    wrap.appendChild(m);
-  }
   chat.appendChild(wrap);
   chat.scrollTop = chat.scrollHeight;
 }
@@ -514,6 +522,27 @@ def chat_imagem():
 
     ocr = _analisar_imagem_ocr(imagem_b64)
 
+    # A9: se o usuário enviou imagem fora do contexto de nova solicitação, orienta
+    try:
+        from common import model as _llm_check
+        _cfg = {"configurable": {"thread_id": sessao}}
+        _snap = autorizacoes.graph.get_state(_cfg)
+        _etapa_atual = (_snap.values or {}).get("etapa", "") if _snap else ""
+    except Exception:
+        _etapa_atual = ""
+
+    if _etapa_atual not in ("nova_foto", "", None):
+        msg = (
+            "Recebi sua imagem! 📎 No momento estou aguardando uma escolha do menu, "
+            "não uma foto.\n\n"
+            "Se quiser enviar um pedido médico para nova solicitação, escolha a opção "
+            "correspondente no menu primeiro."
+        )
+        out = jsonify({"resposta": msg, "etapa": _etapa_atual, "valido": False})
+        resp = make_response(out)
+        resp.set_cookie("sessao", sessao, samesite="Lax")
+        return resp
+
     if not ocr["eh_pedido"]:
         msg = (
             "Esta imagem não parece ser um pedido médico. "
@@ -547,50 +576,51 @@ def chat_imagem():
 
 @app.route("/transcrever", methods=["POST"])
 def transcrever():
-    """Recebe áudio (base64 data-URL) e retorna a transcrição via Whisper local.
-
-    Usa openai-whisper (CPU, modelo tiny/base) — sem chamadas externas, sem
-    dependências de auth do Vertex AI que causavam 401 para áudio inline_data.
-    """
-    dados     = request.get_json(silent=True) or {}
-    audio_url = dados.get("audio", "")   # "data:audio/webm;base64,..."
+    """Recebe áudio (base64 data-URL) e transcreve via Gemini (Vertex AI)."""
+    dados = request.get_json(silent=True) or {}
+    audio_url = dados.get("audio", "")
+    mime_type_cliente = dados.get("mime_type", "audio/webm")
 
     if not audio_url:
         return jsonify({"transcricao": None, "erro": "sem áudio"})
 
-    if not _WHISPER_MODEL:
-        return jsonify({"transcricao": None, "erro": "Whisper não disponível no servidor"})
-
     try:
         import base64 as _b64
-        import tempfile
+        import vertexai
+        from vertexai.generative_models import GenerativeModel, Part
+        from common import PROJETO, LOCALIZACAO
 
-        # Extrai extensão do MIME type para nomear o arquivo temporário
-        header, _, b64data = audio_url.partition(";base64,")
-        base_mime = header.split(";")[0].lstrip("data:")   # "audio/webm"
-        ext = base_mime.split("/")[-1].split(";")[0]       # "webm", "wav", "ogg"
-        if ext not in {"wav", "mp3", "ogg", "webm", "mp4", "m4a", "flac"}:
-            ext = "wav"
+        _, _, b64data = audio_url.partition(";base64,")
         audio_bytes = _b64.b64decode(b64data)
 
-        # Whisper lê de arquivo; usa tempfile para não poluir o disco
-        with tempfile.NamedTemporaryFile(suffix=f".{ext}", delete=False) as tmp:
-            tmp.write(audio_bytes)
-            tmp_path = tmp.name
+        # Normaliza o MIME type para o que o Gemini aceita
+        mime_map = {
+            "audio/webm": "audio/webm",
+            "audio/webm;codecs=opus": "audio/webm",
+            "audio/ogg": "audio/ogg",
+            "audio/ogg;codecs=opus": "audio/ogg",
+            "audio/wav": "audio/wav",
+            "audio/mp4": "audio/mp4",
+            "audio/mpeg": "audio/mpeg",
+        }
+        mime_limpo = mime_map.get(mime_type_cliente.split(";")[0].strip(), "audio/webm")
 
-        try:
-            result = _WHISPER_MODEL.transcribe(tmp_path, language="pt", fp16=False)
-            transcricao = (result.get("text") or "").strip()
-        finally:
-            os.unlink(tmp_path)
+        vertexai.init(project=PROJETO, location=LOCALIZACAO)
+        gemini = GenerativeModel("gemini-2.5-flash")
+        audio_part = Part.from_data(data=audio_bytes, mime_type=mime_limpo)
+        response = gemini.generate_content([
+            "Transcreva este áudio para texto em português brasileiro. "
+            "Responda APENAS com a transcrição literal, sem introduções ou explicações.",
+            audio_part,
+        ])
+        transcricao = (response.text or "").strip()
 
         if not transcricao:
             return jsonify({"transcricao": None, "erro": "áudio sem fala detectada"})
-
         return jsonify({"transcricao": transcricao})
 
     except Exception as exc:
-        app.logger.exception("Falha ao transcrever áudio")
+        app.logger.exception("Falha ao transcrever áudio via Gemini")
         return jsonify({"transcricao": None, "erro": str(exc)})
 
 

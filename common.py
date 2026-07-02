@@ -6,7 +6,7 @@ Configuração compartilhada do fluxo de Autorizações da Carol (Unimed Naciona
 Diferente da versão original (que usava OpenRouter/Gemma via langchain_openai),
 aqui o modelo é o **Gemini 2.5 Flash servido pelo Vertex AI** do projeto
 `poc-inovacao`, autenticado pela service account
-`rafel-mendonca_poc-inovacao-869b256d401f.json`.
+`rafael-mendoca.json`.
 
 Variáveis de ambiente reconhecidas (todas opcionais):
     VERTEX_MODEL                 # default: gemini-2.5-flash
@@ -40,8 +40,8 @@ from langgraph.checkpoint.sqlite import SqliteSaver
 # Credenciais do Vertex AI (service account do projeto poc-inovacao)
 # ---------------------------------------------------------------------------
 _DIR = os.path.dirname(os.path.abspath(__file__))
-_CRED_LOCAL = os.path.join(_DIR, "rafel-mendonca_poc-inovacao-869b256d401f.json")
-_SECRET_RENDER = "/etc/secrets/rafel-mendonca_poc-inovacao-869b256d401f.json"
+_CRED_LOCAL = os.path.join(_DIR, "rafael-mendoca.json")
+_SECRET_RENDER = "/etc/secrets/rafael-mendoca.json"
 
 
 def _resolver_credenciais() -> str | None:
@@ -50,9 +50,17 @@ def _resolver_credenciais() -> str | None:
     Útil no Render: a forma mais simples é colar o conteúdo do JSON na variável
     GOOGLE_CREDENTIALS_JSON — aqui ele é materializado em um arquivo temporário.
     """
-    # 1) JSON inteiro numa variável de ambiente (recomendado no Render).
+    # 1) JSON inteiro (ou base64 do JSON) numa variável de ambiente.
     bruto = os.environ.get("GOOGLE_CREDENTIALS_JSON")
     if bruto:
+        import base64 as _b64
+        # Suporte a base64 para evitar problemas de escaping em env vars de PaaS/AWS EB
+        try:
+            decoded = _b64.b64decode(bruto.strip()).decode("utf-8")
+            json.loads(decoded)
+            bruto = decoded
+        except Exception:
+            pass  # não é base64 — usa como JSON direto
         try:
             json.loads(bruto)  # valida
         except json.JSONDecodeError as e:
