@@ -827,13 +827,12 @@ def menu_lista_node(state: AutorizacaoState):
         pedidos = pedidos_db.get_pedidos_com_itens(nr)
         if len(pedidos) == 1:
             p = pedidos[0]
-            return {
-                "resposta": "",
-                "etapa": "falar_protocolo",
+            # Resolve no mesmo turno para não retornar resposta vazia ao usuário
+            return falar_protocolo_node({
+                **state,
                 "pedido_selecionado": p["NUM_PEDIDO"],
-                "historico": ["carol: pedido único → falar_protocolo direto"],
                 "mensagem_usuario": p["NUM_PEDIDO"],
-            }
+            })
         lista = "\n".join(
             f"{i}. Pedido {p['NUM_PEDIDO']} — {p['NOME_PRESTADOR']} ({len(p['itens'])} item(s))"
             for i, p in enumerate(pedidos, 1)
@@ -1023,9 +1022,11 @@ def falar_protocolo_node(state: AutorizacaoState):
     has_negado = any(it["DS_SITUACAOITEM"] and it["DS_SITUACAOITEM"].lower() == "negado"
                      for it in itens)
 
-    # G6: detalhes por item com código ANS e status individual
+    # G6: detalhes por item com código ANS e status individual (cap 10 para WhatsApp)
+    MAX_ITENS_DETALHE = 10
+    itens_exibir = itens[:MAX_ITENS_DETALHE]
     blocos_itens = []
-    for j, it in enumerate(itens, 1):
+    for j, it in enumerate(itens_exibir, 1):
         # DS_SITUACAOITEM é o status do item; NOM_SITUACAO apenas como fallback
         status = _status_legivel(it["DS_SITUACAOITEM"], pedido_escolhido["NOM_SITUACAO"])
         ctx = _status_contexto(it["DS_SITUACAOITEM"], pedido_escolhido["NOM_SITUACAO"])
@@ -1039,6 +1040,10 @@ def falar_protocolo_node(state: AutorizacaoState):
         if alerta:
             linha += f"\n     {alerta}"
         blocos_itens.append(linha)
+
+    if len(itens) > MAX_ITENS_DETALHE:
+        restantes = len(itens) - MAX_ITENS_DETALHE
+        blocos_itens.append(f"\n  _...e mais {restantes} item(s) com o mesmo status._")
 
     obs = _obs_externa(
         pedido_escolhido.get("TXT_OBS_EMISSAO"),

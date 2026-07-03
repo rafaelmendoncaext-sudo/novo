@@ -412,6 +412,11 @@ def _sessao():
     return request.cookies.get("sessao") or uuid.uuid4().hex
 
 
+@app.route("/health")
+def health():
+    return jsonify({"status": "ok"}), 200
+
+
 @app.route("/")
 def index():
     resp = make_response(PAGINA)

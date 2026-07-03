@@ -1,0 +1,29 @@
+# Requer um Ingress Controller instalado no cluster (ex: nginx-ingress ou Azure Application Gateway).
+# Ajuste o host para o domínio real da aplicação.
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: carol
+  namespace: carol
+  annotations:
+    nginx.ingress.kubernetes.io/proxy-read-timeout: "120"
+    nginx.ingress.kubernetes.io/proxy-send-timeout: "120"
+    # TLS via cert-manager (descomente se usar):
+    # cert-manager.io/cluster-issuer: letsencrypt-prod
+spec:
+  ingressClassName: nginx
+  # tls:
+  #   - hosts:
+  #       - carol.unimed.com.br
+  #     secretName: carol-tls
+  rules:
+    - host: carol.unimed.com.br   # ajuste para o domínio real
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: carol
+                port:
+                  number: 80

@@ -1,0 +1,32 @@
+# Ambiente virtual e cache Python
+.venv/
+__pycache__/
+*.pyc
+*.pyo
+
+# Git
+.git/
+.gitignore
+
+# Credenciais GCP — NUNCA entram na imagem
+*.json
+
+# Arquivos de desenvolvimento
+.env
+.env.*
+.DS_Store
+
+# Planilhas e scripts de seed (não necessários em runtime)
+base-autorizacoes.xlsx
+~$*.xlsx
+seed_db.py
+teste_gemini.py
+
+# Artefatos e relatórios
+carol_diagrama.png
+Relatorio-*.pdf
+conversas/
+fluxo_imagem.md
+
+# Config de outros deploys
+render.yaml

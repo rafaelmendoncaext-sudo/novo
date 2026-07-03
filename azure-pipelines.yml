@@ -1,0 +1,172 @@
+trigger:
+  branches:
+    include:
+      - develop
+      - main
+
+pr:
+  branches:
+    include:
+      - develop
+      - main
+
+variables:
+  # Altere para o nome do seu Azure Container Registry
+  ACR_NAME: "cnu"
+  IMAGE_NAME: "carol"
+  K8S_NAMESPACE: "carol"
+
+  # Nomes das service connections configuradas no Azure DevOps
+  # Vá em: Project Settings → Service connections
+  ACR_SERVICE_CONNECTION: "acr-cnu"
+  AKS_SERVICE_CONNECTION: "aks-cnu"
+
+stages:
+
+# ──────────────────────────────────────────────────────
+# STAGE 1 — Build e push da imagem Docker
+# ──────────────────────────────────────────────────────
+- stage: Build
+  displayName: "Build & Push Docker"
+  jobs:
+    - job: BuildPush
+      displayName: "Build e push imagem"
+      pool:
+        vmImage: ubuntu-latest
+      steps:
+        - task: Docker@2
+          displayName: "Build e push para ACR"
+          inputs:
+            command: buildAndPush
+            containerRegistry: $(ACR_SERVICE_CONNECTION)
+            repository: $(IMAGE_NAME)
+            dockerfile: Dockerfile
+            buildContext: .
+            tags: |
+              $(Build.BuildId)
+              latest
+
+# ──────────────────────────────────────────────────────
+# STAGE 2 — Deploy em develop (branch develop)
+# ──────────────────────────────────────────────────────
+- stage: DeployDev
+  displayName: "Deploy → develop"
+  dependsOn: Build
+  condition: and(succeeded(), eq(variables['Build.SourceBranch'], 'refs/heads/develop'))
+  jobs:
+    - deployment: DeployDev
+      displayName: "Deploy AKS develop"
+      environment: "carol-develop"
+      pool:
+        vmImage: ubuntu-latest
+      strategy:
+        runOnce:
+          deploy:
+            steps:
+              - checkout: self
+
+              # Cria/atualiza o secret GCP a partir da variável protegida do pipeline
+              # Configure GOOGLE_CREDENTIALS_JSON como variável secreta do grupo de variáveis
+              - task: KubernetesManifest@1
+                displayName: "Criar namespace"
+                inputs:
+                  action: deploy
+                  connectionType: kubernetesServiceConnection
+                  kubernetesServiceConnection: $(AKS_SERVICE_CONNECTION)
+                  namespace: $(K8S_NAMESPACE)
+                  manifests: k8s/namespace.yaml
+
+              - task: Kubernetes@1
+                displayName: "Criar secret GCP"
+                inputs:
+                  connectionType: kubernetesServiceConnection
+                  kubernetesServiceEndpoint: $(AKS_SERVICE_CONNECTION)
+                  namespace: $(K8S_NAMESPACE)
+                  command: apply
+                  useConfigurationFile: false
+                  secretType: generic
+                  secretName: carol-gcp-secret
+                  secretArguments: --from-literal=GOOGLE_CREDENTIALS_JSON=$(GOOGLE_CREDENTIALS_JSON)
+
+              - task: KubernetesManifest@1
+                displayName: "Aplicar ConfigMap"
+                inputs:
+                  action: deploy
+                  connectionType: kubernetesServiceConnection
+                  kubernetesServiceConnection: $(AKS_SERVICE_CONNECTION)
+                  namespace: $(K8S_NAMESPACE)
+                  manifests: k8s/configmap.yaml
+
+              - task: KubernetesManifest@1
+                displayName: "Deploy Deployment + Service"
+                inputs:
+                  action: deploy
+                  connectionType: kubernetesServiceConnection
+                  kubernetesServiceConnection: $(AKS_SERVICE_CONNECTION)
+                  namespace: $(K8S_NAMESPACE)
+                  manifests: |
+                    k8s/deployment.yaml
+                    k8s/service.yaml
+                  containers: $(ACR_NAME).azurecr.io/$(IMAGE_NAME):$(Build.BuildId)
+
+# ──────────────────────────────────────────────────────
+# STAGE 3 — Deploy em produção (branch main, aprovação manual)
+# ──────────────────────────────────────────────────────
+- stage: DeployProd
+  displayName: "Deploy → produção"
+  dependsOn: Build
+  condition: and(succeeded(), eq(variables['Build.SourceBranch'], 'refs/heads/main'))
+  jobs:
+    - deployment: DeployProd
+      displayName: "Deploy AKS produção"
+      environment: "carol-prod"   # configure aprovação manual neste environment no Azure DevOps
+      pool:
+        vmImage: ubuntu-latest
+      strategy:
+        runOnce:
+          deploy:
+            steps:
+              - checkout: self
+
+              - task: KubernetesManifest@1
+                displayName: "Criar namespace"
+                inputs:
+                  action: deploy
+                  connectionType: kubernetesServiceConnection
+                  kubernetesServiceConnection: $(AKS_SERVICE_CONNECTION)
+                  namespace: $(K8S_NAMESPACE)
+                  manifests: k8s/namespace.yaml
+
+              - task: Kubernetes@1
+                displayName: "Criar secret GCP"
+                inputs:
+                  connectionType: kubernetesServiceConnection
+                  kubernetesServiceEndpoint: $(AKS_SERVICE_CONNECTION)
+                  namespace: $(K8S_NAMESPACE)
+                  command: apply
+                  useConfigurationFile: false
+                  secretType: generic
+                  secretName: carol-gcp-secret
+                  secretArguments: --from-literal=GOOGLE_CREDENTIALS_JSON=$(GOOGLE_CREDENTIALS_JSON)
+
+              - task: KubernetesManifest@1
+                displayName: "Aplicar ConfigMap"
+                inputs:
+                  action: deploy
+                  connectionType: kubernetesServiceConnection
+                  kubernetesServiceConnection: $(AKS_SERVICE_CONNECTION)
+                  namespace: $(K8S_NAMESPACE)
+                  manifests: k8s/configmap.yaml
+
+              - task: KubernetesManifest@1
+                displayName: "Deploy Deployment + Service + Ingress"
+                inputs:
+                  action: deploy
+                  connectionType: kubernetesServiceConnection
+                  kubernetesServiceConnection: $(AKS_SERVICE_CONNECTION)
+                  namespace: $(K8S_NAMESPACE)
+                  manifests: |
+                    k8s/deployment.yaml
+                    k8s/service.yaml
+                    k8s/ingress.yaml
+                  containers: $(ACR_NAME).azurecr.io/$(IMAGE_NAME):$(Build.BuildId)

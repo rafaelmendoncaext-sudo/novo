@@ -1,0 +1,14 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: carol-config
+  namespace: carol
+data:
+  PORT: "8080"
+  CHECKPOINT_DB: "/tmp/carol_checkpoints.db"
+  LLM_MAX_RETRIES: "3"
+  META_VERIFY_TOKEN: "carol-unimed"
+  AUTH_ENABLED: "false"
+  VERTEX_PROJECT: "poc-inovacao"
+  VERTEX_LOCATION: "us-central1"
+  VERTEX_MODEL: "gemini-2.5-flash"
