@@ -323,6 +323,18 @@ def _normalizar_nr(entrada: str) -> list[str]:
     return list(dict.fromkeys(candidatos))
 
 
+def _detectar_novo_nr(mensagem: str, nr_atual: str) -> str | None:
+    """Retorna um novo NR_BENEFICIARIO válido se a mensagem parecer um número
+    de carteirinha diferente do atual (≥14 dígitos, existe no banco)."""
+    digits = re.sub(r"\D", "", mensagem.strip())
+    if len(digits) < 14:
+        return None
+    for nr in _normalizar_nr(mensagem):
+        if nr != nr_atual and pedidos_db.beneficiario_existe(nr):
+            return nr
+    return None
+
+
 # A3: frases que indicam que o usuário não tem/não lembra a carteirinha
 _SEM_CARTEIRINHA = re.compile(
     r'\b(não\s+lembro|nao\s+lembro|esqueci|não\s+tenho|nao\s+tenho|'
@@ -785,6 +797,12 @@ def menu_lista_node(state: AutorizacaoState):
             "historico": ["URGÊNCIA em menu_lista → transferido"],
         }
 
+    # Novo NR_BENEFICIARIO enviado no meio da conversa → troca de beneficiário
+    novo_nr = _detectar_novo_nr(mensagem, nr)
+    if novo_nr:
+        return verificacao_node({**state, "nr_beneficiario": novo_nr,
+                                  "pedido_selecionado": "", "motivo_reanalise": ""})
+
     if _eh_saudacao(mensagem):
         return {"resposta": _redigir("Olá! Como posso ajudar?"), "etapa": "menu_lista",
                 "historico": ["carol: saudação em menu_lista"]}
@@ -964,6 +982,11 @@ def falar_protocolo_node(state: AutorizacaoState):
     txt = state.get("mensagem_usuario", "")
     nr = state.get("nr_beneficiario", "")
 
+    novo_nr = _detectar_novo_nr(txt, nr)
+    if novo_nr:
+        return verificacao_node({**state, "nr_beneficiario": novo_nr,
+                                  "pedido_selecionado": "", "motivo_reanalise": ""})
+
     desvio = _verificar_desvio(txt, "falar_protocolo")
     if desvio:
         return _estado_desvio(desvio, state)
@@ -1078,6 +1101,12 @@ def oferecer_reanalise_node(state: AutorizacaoState):
     """Coleta intenção do beneficiário após negativa e abre reanalise ou transfere (G3)."""
     txt = state.get("mensagem_usuario", "")
     pid = state.get("pedido_selecionado", "")
+    nr  = state.get("nr_beneficiario", "")
+
+    novo_nr = _detectar_novo_nr(txt, nr)
+    if novo_nr:
+        return verificacao_node({**state, "nr_beneficiario": novo_nr,
+                                  "pedido_selecionado": "", "motivo_reanalise": ""})
 
     op = _escolha_menu(txt, {
         "1": "solicitar reanalise recurso pedido negado",
