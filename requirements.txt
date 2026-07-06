@@ -10,6 +10,7 @@ requests
 twilio
 pandas
 openpyxl
+pytest
 # openai-whisper requer PyTorch (~1 GB) — incompatível com o free tier do Render (512 MB RAM).
 # Para habilitar transcrição de áudio, use um plano pago e descomente a linha abaixo.
 # openai-whisper

@@ -73,11 +73,43 @@ stages:
               latest
 
 # ──────────────────────────────────────────────────────
-# STAGE 3 — Deploy em develop (branch develop)
+# STAGE 3 — Testes de integração (pós-deploy develop)
+# ──────────────────────────────────────────────────────
+- stage: TestDev
+  displayName: "Testes de integração"
+  dependsOn: Build
+  condition: and(succeeded(), eq(variables['Build.SourceBranch'], 'refs/heads/develop'))
+  jobs:
+    - job: IntegrationTests
+      displayName: "pytest test_carol.py"
+      pool:
+        vmImage: ubuntu-latest
+      steps:
+        - checkout: self
+
+        - script: pip install requests pytest
+          displayName: "Instalar dependências de teste"
+
+        - script: |
+            pytest test_carol.py -v --tb=short \
+              --junit-xml=test-results.xml
+          displayName: "Executar testes"
+          env:
+            CAROL_BASE_URL: $(CAROL_BASE_URL)   # configure no grupo de variáveis do pipeline
+
+        - task: PublishTestResults@2
+          displayName: "Publicar resultados"
+          condition: always()
+          inputs:
+            testResultsFormat: JUnit
+            testResultsFiles: test-results.xml
+
+# ──────────────────────────────────────────────────────
+# STAGE 4 — Deploy em develop (branch develop)
 # ──────────────────────────────────────────────────────
 - stage: DeployDev
   displayName: "Deploy → develop"
-  dependsOn: Build
+  dependsOn: TestDev
   condition: and(succeeded(), eq(variables['Build.SourceBranch'], 'refs/heads/develop'))
   jobs:
     - deployment: DeployDev
