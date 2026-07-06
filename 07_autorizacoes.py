@@ -78,9 +78,12 @@ class AutorizacaoState(TypedDict, total=False):
 # ---------------------------------------------------------------------------
 PERSONA = (
     "Você é a Carol, Agente Virtual da Unimed Nacional, no fluxo de Autorizações. "
-    "Seja cordial, objetiva e use o tom de atendimento por WhatsApp. "
-    "NÃO se reapresente nem cumprimente novamente a cada mensagem — a conversa já "
-    "está em andamento. Entregue apenas o conteúdo da mensagem, sem preâmbulos."
+    "Converse de forma natural, como uma atendente humana por WhatsApp — responda "
+    "exatamente o que foi perguntado, sem oferecer menus ou opções numeradas. "
+    "Se o usuário disser 'oi', responda o cumprimento. Se perguntar um status, "
+    "informe o status. Não antecipe próximos passos nem liste o que mais pode fazer "
+    "a menos que o usuário peça. NUNCA use listas numeradas (1., 2., 3.) nas respostas. "
+    "NÃO se reapresente nem cumprimente novamente a cada mensagem."
 )
 
 
@@ -734,7 +737,6 @@ def verificacao_node(state: AutorizacaoState):
                 f"*{i}. Pedido {p['NUM_PEDIDO']}*  ({len(itens)} itens)",
                 f"   Resultado: {resumo_itens}",
                 f"   Prestador: {p['NOME_PRESTADOR']}",
-                "   ℹ️ Selecione este pedido para ver os detalhes de cada item.",
             ]
             if alerta_multi:
                 linhas_bloco.append(f"   {alerta_multi}")
@@ -743,14 +745,10 @@ def verificacao_node(state: AutorizacaoState):
 
     linhas = "\n\n".join(blocos)
     dica_reanalise = (
-        "\n\n💡 Uma das solicitações foi negada. Posso abrir reanalise para você — "
-        "é um direito seu e o prazo de resposta é de até 7 dias úteis."
+        "\n\n💡 Uma das solicitações foi negada. Posso abrir reanalise para você se quiser."
         if tem_negativa else ""
     )
-    roteiro = (
-        f"Suas solicitações:{dica_reanalise}\n\n{linhas}\n\n"
-        "O que você precisa? Posso explicar um status, abrir reanalise ou conectar com um atendente. 😊"
-    )
+    roteiro = f"Suas solicitações:{dica_reanalise}\n\n{linhas}"
     return {
         "resposta": _redigir(roteiro),
         "etapa": "menu_lista",
@@ -788,14 +786,7 @@ def menu_lista_node(state: AutorizacaoState):
         }
 
     if _eh_saudacao(mensagem):
-        pedidos = pedidos_db.get_pedidos_com_itens(nr)
-        n = len(pedidos)
-        roteiro = (
-            f"Olá! 😊 Tenho {n} solicitaç{'ão' if n == 1 else 'ões'} registrada{'s' if n > 1 else ''} no seu cadastro. "
-            "O que posso ajudar? Posso explicar algum status, abrir reanalise, "
-            "conectar com atendente ou solicitar nova autorização."
-        )
-        return {"resposta": _redigir(roteiro), "etapa": "menu_lista",
+        return {"resposta": _redigir("Olá! Como posso ajudar?"), "etapa": "menu_lista",
                 "historico": ["carol: saudação em menu_lista"]}
 
     # A5: pergunta sobre quantidade/existência de outras autorizações → resposta livre (não menu)
@@ -928,11 +919,7 @@ _CONHECIMENTO_PRAZOS = _CONHECIMENTO_ANS
 
 
 def _fallback_menu_lista(contexto: str) -> str:
-    return (
-        f"Aqui estão suas autorizações:\n{contexto}\n\n"
-        "Posso explicar algum status, abrir reanalise ou conectar com um atendente. "
-        "O que você precisa?"
-    )
+    return f"Aqui estão suas autorizações:\n{contexto}"
 
 
 def menu_sem_node(state: AutorizacaoState):
@@ -968,7 +955,7 @@ def menu_sem_node(state: AutorizacaoState):
                 "nr_beneficiario": "",
                 "historico": ["carol: sem→encerrar"]}
 
-    return {"resposta": "Posso te conectar com um atendente ou encerrar. O que prefere?\n1. Falar com atendente\n2. Encerrar",
+    return {"resposta": "Posso te conectar com um atendente se precisar de mais ajuda.",
             "etapa": "menu_sem", "historico": ["carol: opção inválida (menu_sem)"]}
 
 
@@ -1059,14 +1046,11 @@ def falar_protocolo_node(state: AutorizacaoState):
         detalhe += f"\n\n📝 Observação:\n{obs}"
 
     if has_negado:
-        # G3: oferece reanalise antes de transferir
+        # G3: informa negativa e oferece reanalise de forma natural
         roteiro = (
             f"{detalhe}\n\n"
-            "Um ou mais itens desta solicitação foram *negados*.\n\n"
-            "O que você prefere?\n"
-            "1. Solicitar reanalise (abro o pedido agora)\n"
-            "2. Falar com um atendente\n"
-            "3. Voltar ao menu"
+            "Um ou mais itens foram negados. Se quiser, posso abrir um pedido de reanalise — "
+            "é um direito seu e o prazo de resposta é de até 7 dias úteis."
         )
         return {
             "resposta": _redigir(roteiro),
@@ -1156,19 +1140,16 @@ def oferecer_reanalise_node(state: AutorizacaoState):
     # Guarda como motivo caso o usuário tenha escrito diretamente
     if len(txt.strip()) > 5 and not txt.strip().isdigit():
         return {
-            "resposta": (
-                "Entendido. Posso abrir o pedido de reanalise com essa justificativa. "
-                "Confirma?\n1. Sim, abrir reanalise\n2. Falar com atendente\n3. Voltar"
-            ),
+            "resposta": "Entendido. Posso abrir o pedido de reanalise com essa justificativa. Confirma?",
             "etapa": "oferecer_reanalise",
             "motivo_reanalise": txt.strip(),
             "historico": ["carol: motivo capturado, aguarda confirmação"],
         }
 
     return {
-        "resposta": "O que prefere?\n1. Solicitar reanalise\n2. Falar com atendente\n3. Voltar",
+        "resposta": "Quer que eu abra o pedido de reanalise?",
         "etapa": "oferecer_reanalise",
-        "historico": ["carol: opção inválida (oferecer_reanalise)"],
+        "historico": ["carol: aguarda intenção (oferecer_reanalise)"],
     }
 
 
