@@ -24,10 +24,36 @@ variables:
 stages:
 
 # ──────────────────────────────────────────────────────
-# STAGE 1 — Build e push da imagem Docker
+# STAGE 1 — Validação dos manifests Kubernetes
+# ──────────────────────────────────────────────────────
+- stage: Validate
+  displayName: "Validar manifests K8s"
+  jobs:
+    - job: Kubeconform
+      displayName: "kubeconform"
+      pool:
+        vmImage: ubuntu-latest
+      steps:
+        - script: |
+            VERSION="0.6.7"
+            curl -sSL "https://github.com/yannh/kubeconform/releases/download/v${VERSION}/kubeconform-linux-amd64.tar.gz" \
+              | tar xz -C /usr/local/bin
+          displayName: "Instalar kubeconform"
+
+        - script: |
+            kubeconform \
+              -kubernetes-version 1.29.0 \
+              -summary \
+              -output pretty \
+              k8s/*.yaml
+          displayName: "Validar k8s/*.yaml"
+
+# ──────────────────────────────────────────────────────
+# STAGE 2 — Build e push da imagem Docker
 # ──────────────────────────────────────────────────────
 - stage: Build
   displayName: "Build & Push Docker"
+  dependsOn: Validate
   jobs:
     - job: BuildPush
       displayName: "Build e push imagem"
@@ -47,7 +73,7 @@ stages:
               latest
 
 # ──────────────────────────────────────────────────────
-# STAGE 2 — Deploy em develop (branch develop)
+# STAGE 3 — Deploy em develop (branch develop)
 # ──────────────────────────────────────────────────────
 - stage: DeployDev
   displayName: "Deploy → develop"
@@ -110,7 +136,7 @@ stages:
                   containers: $(ACR_NAME).azurecr.io/$(IMAGE_NAME):$(Build.BuildId)
 
 # ──────────────────────────────────────────────────────
-# STAGE 3 — Deploy em produção (branch main, aprovação manual)
+# STAGE 4 — Deploy em produção (branch main, aprovação manual)
 # ──────────────────────────────────────────────────────
 - stage: DeployProd
   displayName: "Deploy → produção"
