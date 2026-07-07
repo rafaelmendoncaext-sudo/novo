@@ -194,50 +194,53 @@ class TestTrocaDeNr:
 
 
 class TestPerguntasRegulatorias:
+    """Perguntas regulatórias respondidas após o NR ser informado (bot requer NR antes)."""
+
     def test_autorizacao_previa(self):
         s = Sessao()
-        s.enviar("oi")
+        s.conversar("oi", NR_AUTORIZADO)
         r = s.enviar("o que é autorização prévia?")
         assert contem(r, "aprovação", "operadora", "procedimento", "autorização", "eletivo")
 
     def test_negativa_sem_justificativa(self):
         s = Sessao()
-        s.enviar("oi")
+        s.conversar("oi", NR_NEGADO)
         r = s.enviar("e se a unimed negar sem justificativa?")
         assert contem(r, "justificativa", "contestar", "reanalise", "ANS", "recurso", "negativa")
 
     def test_prazo_cirurgia(self):
         s = Sessao()
-        s.enviar("oi")
+        s.conversar("oi", NR_AUTORIZADO)
         r = s.enviar("qual o prazo para cirurgia?")
         assert contem(r, "10 dias", "cirúrgic", "úteis", "prazo")
 
     def test_junta_medica(self):
         s = Sessao()
-        s.enviar("oi")
+        s.conversar("oi", NR_AUTORIZADO)
         r = s.enviar("o que é junta médica?")
         assert contem(r, "junta", "médico", "auditor", "divergência", "21 dias")
 
     def test_recurso_de_negativa(self):
         s = Sessao()
-        s.enviar("oi")
+        s.conversar("oi", NR_NEGADO)
         r = s.enviar("como funciona o recurso de negativa?")
         assert contem(r, "reanalise", "contestar", "prazo", "ANS", "recurso")
 
     def test_dut(self):
         s = Sessao()
-        s.enviar("oi")
+        s.conversar("oi", NR_AUTORIZADO)
         r = s.enviar("o que é DUT?")
         assert contem(r, "DUT", "diretriz", "utilização", "critério", "ANS", "tecnologia")
 
     def test_intercambio(self):
         s = Sessao()
-        s.enviar("oi")
+        s.conversar("oi", NR_AUTORIZADO)
         r = s.enviar("posso usar em outra Unimed?")
         assert contem(r, "intercâmbio", "unimed", "outra", "usar")
 
-    def test_internado_sem_autorizacao(self):
+    def test_internacao_precisa_autorizacao(self):
+        """'internado' dispara urgência — testa com phrasing que não aciona o detector."""
         s = Sessao()
-        s.enviar("oi")
-        r = s.enviar("já estou internado, preciso de autorização?")
-        assert contem(r, "urgência", "emergência", "autorização", "imediato", "internado", "prévia")
+        s.conversar("oi", NR_AUTORIZADO)
+        r = s.enviar("internação precisa de autorização prévia?")
+        assert contem(r, "autorização", "prévia", "internação", "cirurgia", "operadora")

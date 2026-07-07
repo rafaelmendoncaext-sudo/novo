@@ -677,6 +677,12 @@ def aguardar_dados_cadastrais_node(state: AutorizacaoState):
 def verificacao_node(state: AutorizacaoState):
     """Consulta pedidos e exibe lista com status rico por item (G2/G6)."""
     nr = state.get("nr_beneficiario", "")
+    # Detecta novo NR enviado no meio da conversa (ex: após uma transferência)
+    novo_nr = _detectar_novo_nr(state.get("mensagem_usuario", ""), nr)
+    if novo_nr:
+        nr = novo_nr
+        state = {**state, "nr_beneficiario": novo_nr,
+                 "pedido_selecionado": "", "motivo_reanalise": ""}
     pedidos = pedidos_db.get_pedidos_com_itens(nr)
 
     if not pedidos:
@@ -761,7 +767,7 @@ def verificacao_node(state: AutorizacaoState):
         if tem_negativa else ""
     )
     roteiro = f"Suas solicitações:{dica_reanalise}\n\n{linhas}"
-    return {
+    resultado = {
         "resposta": _redigir(roteiro),
         "etapa": "menu_lista",
         "historico": [
@@ -769,13 +775,31 @@ def verificacao_node(state: AutorizacaoState):
             f"negativa={'sim' if tem_negativa else 'não'})"
         ],
     }
+    if novo_nr:
+        resultado["nr_beneficiario"] = novo_nr
+        resultado["pedido_selecionado"] = ""
+        resultado["motivo_reanalise"] = ""
+    return resultado
 
 
 # A5: perguntas sobre quantidade/existência de outras autorizações → resposta livre
 _PERGUNTA_OUTRAS_AUTZ = re.compile(
-    r'\b(mais\s+alguma|outras?\b|outra[sz]?\b|mais\s+pedido|só\s+essa|somente\s+essa|'
-    r'tem\s+mais|não\s+tem\s+mais|nao\s+tem\s+mais|só\s+isso|somente\s+isso|'
+    r'\b(mais\s+alguma\s+(autoriza[cç]|solicita[cç]|pedido)|'
+    r'outras?\s+(autoriza[cç]|pedido|solicita[cç])|'
+    r'mais\s+pedido|só\s+essa\s+autoriza|somente\s+essa\s+autoriza|'
+    r'tem\s+mais\s+(autoriza[cç]|pedido|solicita[cç])|'
+    r'não\s+tem\s+mais|nao\s+tem\s+mais|só\s+isso|somente\s+isso|'
     r'quantas?\s+(tenho|tem)|todas?\s+(as\s+)?minhas?)\b',
+    re.IGNORECASE,
+)
+
+# Perguntas conceituais/regulatórias que devem ir direto à resposta livre
+_PERGUNTA_CONCEITUAL = re.compile(
+    r'^\s*(o que (é|são|significa[m]?|quer dizer)|'
+    r'como (funciona[m]?|se faz|é feito|usar|posso usar)|'
+    r'(internação|cirurgia|exame|procedimento|consulta)\s+(precisa|requer|necessita|tem que|vai precisar)|'
+    r'qual(\.?\s+o|\s+é\s+o)?\s+(prazo|regra|lei|norma|regulament)|'
+    r'quando\s+(preciso|devo|tenho\s+que))',
     re.IGNORECASE,
 )
 
@@ -826,11 +850,15 @@ def menu_lista_node(state: AutorizacaoState):
         return {"resposta": _redigir(roteiro), "etapa": "menu_lista",
                 "historico": ["carol: pergunta sobre qtd autorizações (A5)"]}
 
-    op = _escolha_menu(mensagem, {
-        "1": "entender discutir falar sobre a autorização apresentada reanalise",
-        "2": "voltar ao menu",
-        "3": "encerrar",
-    })
+    # Perguntas conceituais/regulatórias → pula o menu, vai direto à resposta livre
+    if not _PERGUNTA_CONCEITUAL.match(mensagem):
+        op = _escolha_menu(mensagem, {
+            "1": "ver detalhe pedido reanalise recurso",
+            "2": "voltar ao menu",
+            "3": "encerrar",
+        })
+    else:
+        op = ""
 
     if op == "1":
         pedidos = pedidos_db.get_pedidos_com_itens(nr)
